@@ -220,7 +220,7 @@ contract('ComplianceServiceRegulated', function ([
       await expectRevert.unspecified(this.token.transfer(owner, 100, { from: wallet }));
     });
 
-    it('Should NOT decrease total investors value when transfer tokens', async function () {
+    it('Should decrease total investors value when an investor transfers its whole balance to an existing holder', async function () {
       assert.equal(
         (await this.complianceService.getTotalInvestorsCount()).toNumber(),
         0,
@@ -263,7 +263,7 @@ contract('ComplianceServiceRegulated', function ([
 
       assert.equal(
         (await this.complianceService.getTotalInvestorsCount()).toNumber(),
-        2,
+        1,
       );
     });
 
@@ -558,7 +558,7 @@ contract('ComplianceServiceRegulated', function ([
       await expectRevert.unspecified(this.token.burn(wallet, 100, 'Test', { from: wallet }));
     });
 
-    it('Should not decrease total investors value when burn tokens', async function () {
+    it('Should decrease total investors value when the whole balance is burned', async function () {
       assert.equal(
         (await this.complianceService.getTotalInvestorsCount()).toNumber(),
         0,
@@ -588,7 +588,7 @@ contract('ComplianceServiceRegulated', function ([
 
       assert.equal(
         (await this.complianceService.getTotalInvestorsCount()).toNumber(),
-        1,
+        0,
       );
     });
 
@@ -635,7 +635,7 @@ contract('ComplianceServiceRegulated', function ([
       await expectRevert.unspecified(this.token.seize(owner, wallet, 100, 'Test'));
     });
 
-    it('Should NOT decrease total investors value when seizing tokens', async function () {
+    it('Should decrease total investors value when the whole balance is seized', async function () {
       assert.equal(
         (await this.complianceService.getTotalInvestorsCount()).toNumber(),
         0,
@@ -665,7 +665,7 @@ contract('ComplianceServiceRegulated', function ([
 
       assert.equal(
         (await this.complianceService.getTotalInvestorsCount()).toNumber(),
-        1,
+        0,
       );
     });
 
@@ -1922,5 +1922,69 @@ contract('ComplianceServiceRegulated: issuance records cleanup', function ([
     await expectRevert.unspecified(this.token.transfer(investorWallet2, 101, { from: investorWallet }));
     await this.token.transfer(investorWallet2, 100, { from: investorWallet });
     assert.equal(await issuanceRecords(this.complianceService, investor), 2);
+  });
+});
+
+contract('ComplianceServiceRegulated: investor counters', function ([
+  owner,
+  walletA,
+  walletA2,
+  walletB,
+]) {
+  const investorA = 'counters-investor-a';
+  const investorB = 'counters-investor-b';
+  const ACCREDITED = 2;
+  const APPROVED = 1;
+
+  async function counters (testObject) {
+    return [
+      (await testObject.complianceService.getTotalInvestorsCount()).toNumber(),
+      (await testObject.complianceService.getUSInvestorsCount()).toNumber(),
+      (await testObject.complianceService.getAccreditedInvestorsCount()).toNumber(),
+      (await testObject.complianceService.getUSAccreditedInvestorsCount()).toNumber(),
+    ].join(',');
+  }
+
+  before(async function () {
+    await deployContracts(
+      this,
+      artifacts,
+      complianceType.NORMAL,
+      lockManagerType.INVESTOR,
+    );
+    await this.complianceConfiguration.setCountryCompliance(country.USA, compliance.US);
+    for (const [id, wallets] of [[investorA, [walletA, walletA2]], [investorB, [walletB]]]) {
+      await this.registryService.registerInvestor(id, '');
+      await this.registryService.setCountry(id, country.USA);
+      await this.registryService.setAttribute(id, ACCREDITED, APPROVED, 0, '');
+      for (const w of wallets) {
+        await this.registryService.addWallet(w, id);
+      }
+    }
+    await this.token.issueTokens(walletA, 2);
+    await increaseTime(2 * time.YEARS);
+  });
+
+  it('Should not change the counters on transfers between wallets of the same investor', async function () {
+    assert.equal(await counters(this), '1,1,1,1');
+    await this.token.transfer(walletA2, 2, { from: walletA });
+    assert.equal(await counters(this), '1,1,1,1');
+    await this.token.transfer(walletA, 2, { from: walletA2 });
+    assert.equal(await counters(this), '1,1,1,1');
+  });
+
+  it('Should not inflate the counters when two investors pass their whole balance back and forth', async function () {
+    for (let i = 0; i < 5; i++) {
+      await this.token.transfer(walletB, 2, { from: walletA });
+      await this.token.transfer(walletA, 2, { from: walletB });
+    }
+    assert.equal(await counters(this), '1,1,1,1');
+  });
+
+  it('Should count both investors after a partial transfer and one again after the rest follows', async function () {
+    await this.token.transfer(walletB, 1, { from: walletA });
+    assert.equal(await counters(this), '2,2,2,2');
+    await this.token.transfer(walletB, 1, { from: walletA });
+    assert.equal(await counters(this), '1,1,1,1');
   });
 });

@@ -259,7 +259,7 @@ contract('Integration', function ([
       );
       assert.equal(euRetailInvestorsCount, 2);
       let usInvestorsCount = await this.complianceService.getUSInvestorsCount.call();
-      assert.equal(usInvestorsCount, 3); // 3 because it will not decrement counters
+      assert.equal(usInvestorsCount, 2); // the investor left the US counter
 
       await this.registryService.setCountry(
         investorId.US_INVESTOR_ID,
@@ -269,20 +269,20 @@ contract('Integration', function ([
         country.GERMANY,
       );
       usInvestorsCount = await this.complianceService.getUSInvestorsCount.call();
-      assert.equal(usInvestorsCount, 4); // 4 investor occupied both counters
-      assert.equal(euRetailInvestorsCount, 2); // 2 investor still counted as eu
+      assert.equal(usInvestorsCount, 3); // back in the US counter
+      assert.equal(euRetailInvestorsCount, 1); // and out of the eu one
       await this.registryService.setCountry(
         investorId.US_INVESTOR_ID,
         country.ISRAEL,
       );
       usInvestorsCount = await this.complianceService.getUSInvestorsCount.call();
-      assert.equal(usInvestorsCount, 4);
+      assert.equal(usInvestorsCount, 2);
       await this.registryService.setCountry(
         investorId.US_INVESTOR_ID,
         country.USA,
       );
       usInvestorsCount = await this.complianceService.getUSInvestorsCount.call();
-      assert.equal(usInvestorsCount, 5); // 5 investor occupied both counters
+      assert.equal(usInvestorsCount, 3); // counted once
     });
   });
   describe('Transfers', function () {
@@ -359,7 +359,7 @@ contract('Integration', function ([
       assert.equal(tx.logs[0].args.to.valueOf(), usInvestor2Wallet);
       assert.equal(tx.logs[0].args.value.valueOf(), 2500);
       const usInvestorsCount = await this.complianceService.getUSInvestorsCount.call();
-      assert.equal(usInvestorsCount, 5); // should be 5, because counters wont decrement
+      assert.equal(usInvestorsCount, 2); // usInvestor3 transferred its whole balance and left the counter
 
       res = await this.complianceService.preTransferCheck(
         germanyInvestor2Wallet,
@@ -380,7 +380,7 @@ contract('Integration', function ([
       const euRetailInvestorsCount = await this.complianceService.getEURetailInvestorsCount.call(
         country.GERMANY,
       );
-      assert.equal(euRetailInvestorsCount.toNumber(), 2); // Counters wont decrement regardless of no balance
+      assert.equal(euRetailInvestorsCount.toNumber(), 0); // the only retail holder transferred its whole balance; the receiver is qualified
     });
     it('Manual locks should behave correctly', async function () {
       // germany investor 1 should have 1000 + 500 - 250 transferable tokens
@@ -449,7 +449,7 @@ contract('Integration', function ([
       assert.equal(count.toNumber(), 5); // USinvestor, usinvestorSecondary,usinvestor2,IsraelInvestor, and germanyInvestor2
 
       count = await this.complianceService.getTotalInvestorsCount.call(); // USInvestor, USInvestor2, IsraelInvestor, GermanyInvestor2
-      assert.equal(count.toNumber(), 7);
+      assert.equal(count.toNumber(), 4);
     });
   });
   describe('Special operations', function () {
