@@ -32,7 +32,7 @@ contract('ComplianceServiceRegulated', function ([
       this,
       artifacts,
       complianceType.NORMAL,
-      lockManagerType.WALLET,
+      lockManagerType.INVESTOR,
       [omnibusWallet],
       false,
       omnibusTBEWallet,
@@ -2134,5 +2134,56 @@ contract('ComplianceServiceRegulated: EU retail investors limit on transfers', f
     // a retail sender leaving with its whole balance frees its slot for the new retail investor
     await this.token.transfer(newRetailWallet, 100, { from: retailWallet });
     assert.equal((await this.complianceService.getEURetailInvestorsCount(country.FRANCE)).toNumber(), 1);
+  });
+});
+
+contract('ComplianceServiceRegulated: investor locks and platform wallets', function ([
+  owner,
+  investorWallet,
+  investorWallet2,
+  platformWalletAddress,
+]) {
+  const investor = 'locks-investor';
+
+  before(async function () {
+    await deployContracts(
+      this,
+      artifacts,
+      complianceType.NORMAL,
+      lockManagerType.INVESTOR,
+    );
+    await this.registryService.registerInvestor(investor, '');
+    await this.registryService.addWallet(investorWallet, investor);
+    await this.registryService.addWallet(investorWallet2, investor);
+    await this.walletManager.addPlatformWallet(platformWalletAddress);
+    await this.token.issueTokens(investorWallet, 100);
+  });
+
+  it('Should not let a fully locked investor transfer to a platform wallet or between its own wallets', async function () {
+    await this.lockManager.lockInvestor(investor);
+    await expectRevert(this.token.transfer(platformWalletAddress, 10, { from: investorWallet }), 'Tokens locked');
+    await expectRevert(this.token.transfer(investorWallet2, 10, { from: investorWallet }), 'Tokens locked');
+
+    await this.lockManager.unlockInvestor(investor);
+    await this.token.transfer(platformWalletAddress, 10, { from: investorWallet });
+    await this.token.transfer(investorWallet2, 10, { from: investorWallet });
+    assert.equal((await this.token.balanceOf(platformWalletAddress)).toNumber(), 10);
+    assert.equal((await this.token.balanceOf(investorWallet2)).toNumber(), 10);
+  });
+
+  it('Should apply a partial lock to transfers to a platform wallet but not between wallets of the same investor', async function () {
+    // the investor holds 90 (80 + 10): lock 70, leaving 20 transferable
+    await this.lockManager.addManualLockRecord(investorWallet, 70, 'test', (await latestTime()) + time.YEARS);
+
+    await expectRevert(this.token.transfer(platformWalletAddress, 21, { from: investorWallet }), 'Tokens locked');
+    await this.token.transfer(platformWalletAddress, 20, { from: investorWallet });
+    // moving tokens between wallets of the same investor is not limited by the partial lock
+    await this.token.transfer(investorWallet2, 60, { from: investorWallet });
+    assert.equal((await this.token.balanceOf(investorWallet2)).toNumber(), 70);
+  });
+
+  it('Should not apply investor locks to a platform wallet sender', async function () {
+    await this.token.transfer(investorWallet, 30, { from: platformWalletAddress });
+    assert.equal((await this.token.balanceOf(platformWalletAddress)).toNumber(), 0);
   });
 });
