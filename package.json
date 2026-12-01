@@ -11,7 +11,9 @@
     "migrate": "truffle migrate",
     "contract-size": "truffle run contract-size",
     "generate": "node ./generators/EternalStorageClientGenerator.js",
-    "remixd": "./node_modules/.bin/remixd --remix-ide https://remix.ethereum.org -s ./"
+    "remixd": "./node_modules/.bin/remixd --remix-ide https://remix.ethereum.org -s ./",
+    "test:hardhat": "cross-env TEST_MODE=TRUE hardhat test test/hardhat-libraries.js test/integration/*.js test/unitests/*.js",
+    "compile:hardhat": "hardhat compile"
   },
   "contributors": [
     {
@@ -37,6 +39,8 @@
   ],
   "license": "ISC",
   "devDependencies": {
+    "@nomiclabs/hardhat-truffle5": "^2.0.7",
+    "@nomiclabs/hardhat-web3": "^2.0.0",
     "@openzeppelin/test-helpers": "^0.5.16",
     "@truffle/hdwallet-provider": "^2.1.0",
     "bluebird": "^3.7.2",
@@ -45,6 +49,7 @@
     "chai-bignumber": "^3.1.0",
     "coveralls": "^3.1.1",
     "cross-env": "^7.0.3",
+    "debug": "^4.3.4",
     "dotenv": "^16.0.3",
     "eslint": "^8.26.0",
     "eslint-config-standard": "^17.0.0",
@@ -52,6 +57,7 @@
     "eth-gas-reporter": "^0.2.25",
     "ethereumjs-util": "^7.1.5",
     "ganache": "^7.5.0",
+    "hardhat": "2.22.19",
     "minimist": "^1.2.7",
     "prettier": "^2.7.1",
     "prettier-plugin-solidity": "^1.0.0-beta.24",

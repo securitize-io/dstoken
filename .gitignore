@@ -39,3 +39,7 @@ build/
 .idea/
 
 .vscode/
+
+# hardhat build directories
+artifacts/
+cache/

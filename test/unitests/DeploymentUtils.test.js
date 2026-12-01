@@ -45,7 +45,7 @@ const OMNIBUS_TBE_CONTROLLER_WHITELISTED = 17;
 const TRANSACTION_RELAYER = 18;
 const TOKEN_REALLOCATOR = 19;
 
-const CONTRACT_ALREADY_INITIALIZED_ERROR = 'Contract instance has already been initialized -- Reason given: Contract instance has already been initialized.';
+const CONTRACT_ALREADY_INITIALIZED_ERROR = 'Contract instance has already been initialized';
 
 const globals = require('../../utils/globals');
 const { roles } = require('../../utils/globals');
