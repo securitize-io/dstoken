@@ -180,15 +180,16 @@ contract RegistryService is IDSRegistryService, RegistryServiceDataStore, BaseDS
         return true;
     }
 
-    function addOmnibusWallet(string memory _id, address _omnibusWallet, IDSOmnibusWalletController _omnibusWalletController)
+    /**
+     * @dev Omnibus wallet registration is disabled: no omnibus wallet can be added.
+     * The read functions below are kept because the token queries them on every transfer.
+     */
+    function addOmnibusWallet(string memory /*_id*/, address /*_omnibusWallet*/, IDSOmnibusWalletController /*_omnibusWalletController*/)
         public
+        pure
         override
-        onlyIssuerOrAbove
-        newOmnibusWallet(_omnibusWallet)
     {
-        addWallet(_omnibusWallet, _id);
-        omnibusWalletsControllers[_omnibusWallet] = _omnibusWalletController;
-        emit DSRegistryServiceOmnibusWalletAdded(_omnibusWallet, _id, _omnibusWalletController);
+        revert("Omnibus wallets are not supported");
     }
 
     function removeOmnibusWallet(string memory _id, address _omnibusWallet) public override onlyIssuerOrAbove omnibusWalletExists(_omnibusWallet) {

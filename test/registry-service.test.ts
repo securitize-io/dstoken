@@ -174,6 +174,23 @@ describe('Registry Service Unit Tests', function() {
         ).to.revertedWith('Insufficient trust level');
       });
 
+      it('Should not allow adding an omnibus wallet', async function() {
+        const [, omnibusWallet, controller] = await hre.ethers.getSigners();
+        const { registryService } = await loadFixture(deployDSTokenRegulated);
+        await registryService.registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, INVESTORS.INVESTOR_ID.INVESTOR_COLLISION_HASH_1);
+
+        await expect(
+          registryService.addOmnibusWallet(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, omnibusWallet, controller)
+        ).to.revertedWith('Omnibus wallets are not supported');
+
+        expect(await registryService.isOmnibusWallet(omnibusWallet)).to.equal(false);
+        expect(await registryService.isWallet(omnibusWallet)).to.equal(false);
+        expect(await registryService.getOmnibusWalletController(omnibusWallet)).to.equal(hre.ethers.ZeroAddress);
+        await expect(
+          registryService.removeOmnibusWallet(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, omnibusWallet)
+        ).to.revertedWith('Unknown omnibus wallet');
+      });
+
       it('Should not expose addWalletByInvestor', async function() {
         const { registryService } = await loadFixture(deployDSTokenRegulated);
         expect(registryService.interface.getFunction('addWalletByInvestor')).to.equal(null);
