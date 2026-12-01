@@ -1988,3 +1988,43 @@ contract('ComplianceServiceRegulated: investor counters', function ([
     assert.equal(await counters(this), '1,1,1,1');
   });
 });
+
+contract('ComplianceServiceRegulated: platform wallets and the investor caps', function ([
+  owner,
+  investorWallet,
+  platformWalletAddress,
+  investorWallet2,
+]) {
+  before(async function () {
+    await deployContracts(
+      this,
+      artifacts,
+      complianceType.NORMAL,
+      lockManagerType.INVESTOR,
+    );
+    await this.registryService.registerInvestor('caps-investor-1', '');
+    await this.registryService.addWallet(investorWallet, 'caps-investor-1');
+    await this.registryService.registerInvestor('caps-investor-2', '');
+    await this.registryService.addWallet(investorWallet2, 'caps-investor-2');
+    await this.walletManager.addPlatformWallet(platformWalletAddress);
+    await this.token.issueTokens(investorWallet, 100);
+    await this.complianceConfiguration.setTotalInvestorsLimit(1);
+  });
+
+  it('Should allow issuing to a platform wallet when the total investors limit is reached', async function () {
+    assert.equal((await this.complianceService.getTotalInvestorsCount()).toNumber(), 1);
+    await this.token.issueTokens(platformWalletAddress, 100);
+    assert.equal((await this.token.balanceOf(platformWalletAddress)).toNumber(), 100);
+    assert.equal((await this.complianceService.getTotalInvestorsCount()).toNumber(), 1);
+  });
+
+  it('Should apply the total investors limit to a platform wallet sending its whole balance to a new investor', async function () {
+    await expectRevert(
+      this.token.transfer(investorWallet2, 100, { from: platformWalletAddress }),
+      'Max investors in category',
+    );
+    // an existing holder is not a new investor, so the platform wallet can still send to it
+    await this.token.transfer(investorWallet, 100, { from: platformWalletAddress });
+    assert.equal((await this.token.balanceOf(investorWallet)).toNumber(), 200);
+  });
+});
