@@ -132,7 +132,7 @@ contract('DSToken (not regulated)', function ([
       });
     });
 
-    describe('Issuance with no compliance', async function () {
+    describe('Issuance with no compliance', function () {
       before(async function() {
         await this.registryService.registerInvestor(
           investorId.US_INVESTOR_ID,
@@ -151,41 +151,12 @@ contract('DSToken (not regulated)', function ([
           investorId.US_INVESTOR_ID_2,
         );
       });
-      beforeEach(async function () {
-        await this.token.issueTokensWithNoCompliance(wallet2, 100);
-      });
 
-      it('Should issue tokens to a wallet', async function () {
-        const balance = await this.token.balanceOf(wallet2);
-        assert.equal(balance, 100);
-      });
-
-      it('Should issue unlocked tokens to a wallet', async function () {
-        const balance = await this.token.balanceOf(wallet2);
-        assert.equal(balance, 100);
-        await this.token.transfer(wallet3, 100, { from: wallet2 });
-        const wallet2balance = await this.token.balanceOf(wallet2);
-        assert.equal(wallet2balance, 0);
-        const recipientBalance = await this.token.balanceOf(wallet3);
-        assert.equal(recipientBalance, 100);
-      });
-
-      it('Should record the number of total issued token correctly', async function () {
-        await this.token.issueTokensWithNoCompliance(wallet2, 100);
-        await this.token.issueTokensWithNoCompliance(wallet2, 100);
-
-        const totalIssued = await this.token.totalIssued();
-
-        assert.equal(totalIssued, 300);
-      });
-
-      it('Should record the number of total issued token correctly after burn', async function () {
-        await this.token.issueTokensWithNoCompliance(wallet2, 100);
-        await this.token.issueTokensWithNoCompliance(wallet2, 100);
-        await this.token.burn(wallet2, 100, 'test burn');
-
-        const totalIssued = await this.token.totalIssued();
-        assert.equal(totalIssued, 300);
+      it('Should revert: issuance with no compliance is disabled', async function () {
+        await expectRevert(
+          this.token.issueTokensWithNoCompliance(wallet2, 100),
+          'Issuance with no compliance is disabled',
+        );
       });
     });
 
