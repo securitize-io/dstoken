@@ -174,6 +174,11 @@ describe('Registry Service Unit Tests', function() {
         ).to.revertedWith('Insufficient trust level');
       });
 
+      it('Should not expose addWalletByInvestor', async function() {
+        const { registryService } = await loadFixture(deployDSTokenRegulated);
+        expect(registryService.interface.getFunction('addWalletByInvestor')).to.equal(null);
+      });
+
       it('Trying to remove the new investor using an account with NONE permissions - should be an error', async function() {
         const [owner, unauthorizedWallet] = await hre.ethers.getSigners();
         const { registryService } = await loadFixture(deployDSTokenRegulated);
@@ -405,36 +410,6 @@ describe('Registry Service Unit Tests', function() {
         await registryService.addWallet(investor, INVESTORS.INVESTOR_ID.INVESTOR_ID_1);
         const registryServiceFromUnauthorized = await registryService.connect(unauthorized);
         await expect(registryServiceFromUnauthorized.removeWallet(investor, INVESTORS.INVESTOR_ID.INVESTOR_ID_1)).to.revertedWith('Insufficient trust level');
-      });
-    });
-
-    describe('Wallet By Investor', function() {
-      it('Trying to add the wallet by Investor with own wallet', async function() {
-        const [owner, investor, investorWallet2] = await hre.ethers.getSigners();
-        const { registryService } = await loadFixture(deployDSTokenRegulated);
-        await registryService.registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, INVESTORS.INVESTOR_ID.INVESTOR_COLLISION_HASH_1);
-        await registryService.addWallet(investor, INVESTORS.INVESTOR_ID.INVESTOR_ID_1);
-        const registryServiceFromInvestor = await registryService.connect(investor);
-        await registryServiceFromInvestor.addWalletByInvestor(investorWallet2);
-        expect(await registryService.getInvestor(investorWallet2)).to.equal(INVESTORS.INVESTOR_ID.INVESTOR_ID_1);
-      });
-
-      it('Trying to add the wallet by Investor with own wallet twice - Wallet already exists', async function() {
-        const [owner, investor, investorWallet2] = await hre.ethers.getSigners();
-        const { registryService } = await loadFixture(deployDSTokenRegulated);
-        await registryService.registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, INVESTORS.INVESTOR_ID.INVESTOR_COLLISION_HASH_1);
-        await registryService.addWallet(investor, INVESTORS.INVESTOR_ID.INVESTOR_ID_1);
-        const registryServiceFromInvestor = await registryService.connect(investor);
-        await registryServiceFromInvestor.addWalletByInvestor(investorWallet2);
-        await expect(registryServiceFromInvestor.addWalletByInvestor(investorWallet2)).to.revertedWith('Wallet already exists');
-      });
-
-      it('Trying to add the wallet by Investor with unknown wallet - Unknown investor', async function() {
-        const [owner, investor] = await hre.ethers.getSigners();
-        const { registryService } = await loadFixture(deployDSTokenRegulated);
-        await registryService.registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, INVESTORS.INVESTOR_ID.INVESTOR_COLLISION_HASH_1);
-        const registryServiceFromInvestor = await registryService.connect(investor);
-        await expect(registryServiceFromInvestor.addWalletByInvestor(investor)).to.revertedWith('Unknown investor');
       });
     });
 
