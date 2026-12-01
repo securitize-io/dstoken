@@ -103,7 +103,7 @@ describe('Compliance Service Regulated Unit Tests', function() {
       await expect(dsToken.transfer(wallet2, 100)).revertedWith('Tokens locked');
     });
 
-    it('Should NOT decrease total investors value when transfer tokens', async function() {
+    it('Should decrease total investors value when an investor transfers its whole balance to an existing holder', async function() {
       const [wallet, wallet2] = await hre.ethers.getSigners();
       const { dsToken, registryService, complianceService } = await loadFixture(deployDSTokenRegulated);
       expect(await complianceService.getTotalInvestorsCount()).equal(0);
@@ -117,10 +117,10 @@ describe('Compliance Service Regulated Unit Tests', function() {
 
       expect(await complianceService.getTotalInvestorsCount()).equal(2);
       await dsToken.transfer(wallet2, 100);
-      expect(await complianceService.getTotalInvestorsCount()).equal(2);
+      expect(await complianceService.getTotalInvestorsCount()).equal(1);
     });
 
-    it('Should increase total investors value when transfer tokens', async function() {
+    it('Should keep total investors value when the whole balance moves to a new holder, and increase it on a partial transfer', async function() {
       const [wallet, wallet2] = await hre.ethers.getSigners();
       const { dsToken, registryService, complianceService } = await loadFixture(deployDSTokenRegulated);
       expect(await complianceService.getTotalInvestorsCount()).equal(0);
@@ -133,6 +133,8 @@ describe('Compliance Service Regulated Unit Tests', function() {
 
       expect(await complianceService.getTotalInvestorsCount()).equal(1);
       await dsToken.transfer(wallet2, 100);
+      expect(await complianceService.getTotalInvestorsCount()).equal(1);
+      await dsToken.connect(wallet2).transfer(wallet, 40);
       expect(await complianceService.getTotalInvestorsCount()).equal(2);
     });
 
@@ -241,7 +243,7 @@ describe('Compliance Service Regulated Unit Tests', function() {
       await expect(dsTokenFromUnauthorized.burn(owner, 100, 'test')).revertedWith('Insufficient trust level');
     });
 
-    it('Should not decrease total investors value when burn tokens', async function() {
+    it('Should decrease total investors value when the whole balance is burned', async function() {
       const [wallet] = await hre.ethers.getSigners();
       const { dsToken, registryService, complianceService } = await loadFixture(deployDSTokenRegulated);
       expect(await complianceService.getTotalInvestorsCount()).equal(0);
@@ -251,8 +253,10 @@ describe('Compliance Service Regulated Unit Tests', function() {
       await dsToken.issueTokens(wallet, 100);
       expect(await dsToken.balanceOf(wallet)).equal(100);
       expect(await complianceService.getTotalInvestorsCount()).equal(1);
-      await dsToken.burn(wallet, 100, 'test');
+      await dsToken.burn(wallet, 40, 'test');
       expect(await complianceService.getTotalInvestorsCount()).equal(1);
+      await dsToken.burn(wallet, 60, 'test');
+      expect(await complianceService.getTotalInvestorsCount()).equal(0);
       expect(await dsToken.balanceOf(wallet)).equal(0);
     });
   });
@@ -270,7 +274,7 @@ describe('Compliance Service Regulated Unit Tests', function() {
       await expect(dsTokenFromUnauthorized.seize(owner, wallet, 100, 'test')).revertedWith('Insufficient trust level');
     });
 
-    it('Should not decrease total investors value when seizing tokens', async function() {
+    it('Should decrease total investors value when the whole balance is seized', async function() {
       const [wallet, wallet2] = await hre.ethers.getSigners();
       const { dsToken, registryService, complianceService, walletManager } = await loadFixture(deployDSTokenRegulated);
       expect(await complianceService.getTotalInvestorsCount()).equal(0);
@@ -282,9 +286,11 @@ describe('Compliance Service Regulated Unit Tests', function() {
       expect(await complianceService.getTotalInvestorsCount()).equal(1);
 
       await walletManager.addIssuerWallet(wallet2);
-      await dsToken.seize(wallet, wallet2, 100, 'test');
-
+      await dsToken.seize(wallet, wallet2, 40, 'test');
       expect(await complianceService.getTotalInvestorsCount()).equal(1);
+      await dsToken.seize(wallet, wallet2, 60, 'test');
+
+      expect(await complianceService.getTotalInvestorsCount()).equal(0);
       expect(await dsToken.balanceOf(wallet)).equal(0);
     });
   });
@@ -823,6 +829,64 @@ describe('Compliance Service Regulated Unit Tests', function() {
       await expect(dsToken.connect(investor).transfer(investor2, 101)).to.be.reverted;
       await dsToken.connect(investor).transfer(investor2, 100);
       expect(await issuanceRecords(complianceService, INVESTORS.INVESTOR_ID.INVESTOR_ID_1)).to.equal(2n);
+    });
+  });
+
+  describe('Investor counters', function() {
+    it('Should not change the counters on transfers between wallets of the same investor', async function() {
+      const [wallet, wallet2] = await hre.ethers.getSigners();
+      const { dsToken, registryService, complianceService } = await loadFixture(deployDSTokenRegulated);
+      await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, wallet, registryService);
+      await registryService.addWallet(wallet2, INVESTORS.INVESTOR_ID.INVESTOR_ID_1);
+
+      await dsToken.issueTokens(wallet, 100);
+      expect(await complianceService.getTotalInvestorsCount()).equal(1);
+      await dsToken.transfer(wallet2, 100);
+      expect(await complianceService.getTotalInvestorsCount()).equal(1);
+      await dsToken.connect(wallet2).transfer(wallet, 100);
+      expect(await complianceService.getTotalInvestorsCount()).equal(1);
+    });
+
+    it('Should not inflate the counters when two investors pass their whole balance back and forth', async function() {
+      const [wallet, wallet2] = await hre.ethers.getSigners();
+      const { dsToken, registryService, complianceService, complianceConfigurationService } = await loadFixture(deployDSTokenRegulated);
+      await complianceConfigurationService.setCountryCompliance(INVESTORS.Country.USA, INVESTORS.Compliance.US);
+      await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, wallet, registryService);
+      await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_2, wallet2, registryService);
+      for (const id of [INVESTORS.INVESTOR_ID.INVESTOR_ID_1, INVESTORS.INVESTOR_ID.INVESTOR_ID_2]) {
+        await registryService.setCountry(id, INVESTORS.Country.USA);
+        await registryService.setAttribute(id, 2, 1, 0, ''); // accredited
+      }
+
+      await dsToken.issueTokens(wallet, 2);
+      await time.increase(2 * 365 * 24 * 60 * 60);
+      for (let i = 0; i < 5; i++) {
+        await dsToken.transfer(wallet2, 2);
+        await dsToken.connect(wallet2).transfer(wallet, 2);
+      }
+
+      expect(await complianceService.getTotalInvestorsCount()).equal(1);
+      expect(await complianceService.getUSInvestorsCount()).equal(1);
+      expect(await complianceService.getAccreditedInvestorsCount()).equal(1);
+      expect(await complianceService.getUSAccreditedInvestorsCount()).equal(1);
+    });
+
+    it('Should move the country counters when the country of a holder changes', async function() {
+      const [wallet] = await hre.ethers.getSigners();
+      const { dsToken, registryService, complianceService, complianceConfigurationService } = await loadFixture(deployDSTokenRegulated);
+      await complianceConfigurationService.setCountryCompliance(INVESTORS.Country.USA, INVESTORS.Compliance.US);
+      await complianceConfigurationService.setCountryCompliance(INVESTORS.Country.JAPAN, INVESTORS.Compliance.JP);
+      await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, wallet, registryService);
+      await registryService.setCountry(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, INVESTORS.Country.USA);
+      await dsToken.issueTokens(wallet, 100);
+
+      expect(await complianceService.getUSInvestorsCount()).equal(1);
+      expect(await complianceService.getJPInvestorsCount()).equal(0);
+
+      await registryService.setCountry(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, INVESTORS.Country.JAPAN);
+      expect(await complianceService.getUSInvestorsCount()).equal(0);
+      expect(await complianceService.getJPInvestorsCount()).equal(1);
+      expect(await complianceService.getTotalInvestorsCount()).equal(1);
     });
   });
 });

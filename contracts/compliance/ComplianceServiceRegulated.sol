@@ -540,6 +540,13 @@ contract ComplianceServiceRegulated is ComplianceServiceWhitelisted {
             if (compareInvestorBalance(_to, _value, 0)) {
                 adjustTransferCounts(_to, CommonUtils.IncDec.Increase);
             }
+
+            // a transfer between wallets of the same investor never changes the number of investors
+            if (!CommonUtils.isEqualString(getRegistryService().getInvestor(_from), getRegistryService().getInvestor(_to))) {
+                if (compareInvestorBalance(_from, _value, _value)) {
+                    adjustTransferCounts(_from, CommonUtils.IncDec.Decrease);
+                }
+            }
         }
 
         cleanupInvestorIssuances(getRegistryService().getInvestor(_from));
@@ -568,7 +575,10 @@ contract ComplianceServiceRegulated is ComplianceServiceWhitelisted {
         return createIssuanceInformation(investorTo, _value, _issuanceTime);
     }
 
-    function recordBurn(address /*_who*/, uint256 /*_value*/) internal pure override returns (bool) {
+    function recordBurn(address _who, uint256 _value) internal override returns (bool) {
+        if (compareInvestorBalance(_who, _value, _value)) {
+            adjustTotalInvestorsCounts(_who, CommonUtils.IncDec.Decrease);
+        }
         return true;
     }
 
@@ -576,17 +586,21 @@ contract ComplianceServiceRegulated is ComplianceServiceWhitelisted {
         address _from,
         address, /*_to*/
         uint256 _value
-    ) internal pure override returns (bool) {
+    ) internal override returns (bool) {
         return recordBurn(_from, _value);
     }
 
     function adjustInvestorCountsAfterCountryChange(
         string memory _id,
         string memory _country,
-        string memory /*_prevCountry*/
+        string memory _prevCountry
     ) public override onlyRegistry returns (bool) {
         if (getToken().balanceOfInvestor(_id) == 0) {
             return false;
+        }
+
+        if (bytes(_prevCountry).length > 0) {
+            adjustInvestorsCountsByCountry(_prevCountry, _id, CommonUtils.IncDec.Decrease);
         }
 
         adjustInvestorsCountsByCountry(_country, _id, CommonUtils.IncDec.Increase);
@@ -598,6 +612,8 @@ contract ComplianceServiceRegulated is ComplianceServiceWhitelisted {
         if (!getWalletManager().isSpecialWallet(_wallet)) {
             if (_increase == CommonUtils.IncDec.Increase) {
                 totalInvestors++;
+            } else {
+                totalInvestors--;
             }
 
             string memory id = getRegistryService().getInvestor(_wallet);
@@ -617,10 +633,14 @@ contract ComplianceServiceRegulated is ComplianceServiceWhitelisted {
         if (getRegistryService().isAccreditedInvestor(_id)) {
             if(_increase == CommonUtils.IncDec.Increase) {
                 accreditedInvestorsCount++;
+            } else {
+                accreditedInvestorsCount--;
             }
             if (countryCompliance == US) {
                 if(_increase == CommonUtils.IncDec.Increase) {
                     usAccreditedInvestorsCount++;
+                } else {
+                    usAccreditedInvestorsCount--;
                 }
             }
         }
@@ -628,14 +648,20 @@ contract ComplianceServiceRegulated is ComplianceServiceWhitelisted {
         if (countryCompliance == US) {
             if(_increase == CommonUtils.IncDec.Increase) {
                 usInvestorsCount++;
+            } else {
+                usInvestorsCount--;
             }
         } else if (countryCompliance == EU && !getRegistryService().isQualifiedInvestor(_id)) {
             if(_increase == CommonUtils.IncDec.Increase) {
                 euRetailInvestorsCount[_country]++;
+            } else {
+                euRetailInvestorsCount[_country]--;
             }
         } else if (countryCompliance == JP) {
             if(_increase == CommonUtils.IncDec.Increase) {
                 jpInvestorsCount++;
+            } else {
+                jpInvestorsCount--;
             }
         }
     }
