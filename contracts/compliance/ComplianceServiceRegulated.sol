@@ -499,6 +499,9 @@ library ComplianceServiceLibrary {
  */
 //SPDX-License-Identifier: UNLICENSED
 contract ComplianceServiceRegulated is ComplianceServiceWhitelisted {
+    // Upper bound of issuance records examined by one cleanup pass (per investor, per transfer or issuance)
+    uint256 internal constant MAX_ISSUANCES_CLEANUP = 20;
+
     function initialize() public virtual override initializer forceInitializeFromProxy {
         super.initialize();
         VERSIONS.push(13);
@@ -524,6 +527,8 @@ contract ComplianceServiceRegulated is ComplianceServiceWhitelisted {
             }
         }
 
+        cleanupInvestorIssuances(getRegistryService().getInvestor(_from));
+        cleanupInvestorIssuances(getRegistryService().getInvestor(_to));
         return true;
     }
 
@@ -543,7 +548,9 @@ contract ComplianceServiceRegulated is ComplianceServiceWhitelisted {
             adjustTotalInvestorsCounts(_to, CommonUtils.IncDec.Increase);
         }
 
-        return createIssuanceInformation(getRegistryService().getInvestor(_to), _value, _issuanceTime);
+        string memory investorTo = getRegistryService().getInvestor(_to);
+        cleanupInvestorIssuances(investorTo);
+        return createIssuanceInformation(investorTo, _value, _issuanceTime);
     }
 
     function recordBurn(address /*_who*/, uint256 /*_value*/) internal pure override returns (bool) {
@@ -616,6 +623,54 @@ contract ComplianceServiceRegulated is ComplianceServiceWhitelisted {
                 jpInvestorsCount++;
             }
         }
+    }
+
+    /**
+     * @dev Removes issuance records of an investor whose lock period has already elapsed, so they stop being
+     * read on every transfer. At most MAX_ISSUANCES_CLEANUP records are examined per call, which bounds the gas
+     * added to a transfer or an issuance; a larger backlog is removed over successive calls.
+     * A removed record is replaced by the last one, so the order of the remaining records is not preserved.
+     */
+    function cleanupInvestorIssuances(string memory _investor) internal {
+        uint256 currentIssuancesCount = issuancesCounters[_investor];
+        if (currentIssuancesCount == 0) {
+            return;
+        }
+
+        uint256 region = getComplianceConfigurationService().getCountryCompliance(getRegistryService().getCountry(_investor));
+        uint256 lockTime;
+        if (region == US) {
+            lockTime = getComplianceConfigurationService().getUSLockPeriod();
+        } else {
+            lockTime = getComplianceConfigurationService().getNonUSLockPeriod();
+        }
+
+        uint256 time = block.timestamp;
+        if (lockTime > time) {
+            return;
+        }
+
+        uint256 currentIndex = 0;
+        uint256 examined = 0;
+        while (currentIndex < currentIssuancesCount && examined < MAX_ISSUANCES_CLEANUP) {
+            examined++;
+            if (issuancesTimestamps[_investor][currentIndex] <= time - lockTime) {
+                uint256 lastIndex = currentIssuancesCount - 1;
+                if (currentIndex != lastIndex) {
+                    issuancesTimestamps[_investor][currentIndex] = issuancesTimestamps[_investor][lastIndex];
+                    issuancesValues[_investor][currentIndex] = issuancesValues[_investor][lastIndex];
+                }
+
+                delete issuancesTimestamps[_investor][lastIndex];
+                delete issuancesValues[_investor][lastIndex];
+
+                currentIssuancesCount--;
+            } else {
+                currentIndex++;
+            }
+        }
+
+        issuancesCounters[_investor] = currentIssuancesCount;
     }
 
     function createIssuanceInformation(
