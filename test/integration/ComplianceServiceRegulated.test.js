@@ -2092,3 +2092,47 @@ contract('ComplianceServiceRegulated: issuance accreditation and regional minimu
     assert.equal((await this.token.balanceOf(usWallet)).toNumber(), 101);
   });
 });
+
+contract('ComplianceServiceRegulated: EU retail investors limit on transfers', function ([
+  owner,
+  retailWallet,
+  qualifiedWallet,
+  newRetailWallet,
+]) {
+  const QUALIFIED = 4;
+  const APPROVED = 1;
+
+  before(async function () {
+    await deployContracts(
+      this,
+      artifacts,
+      complianceType.NORMAL,
+      lockManagerType.INVESTOR,
+    );
+    await this.complianceConfiguration.setCountryCompliance(country.FRANCE, compliance.EU);
+    await this.complianceConfiguration.setEURetailInvestorsLimit(1);
+    for (const [id, wallet] of [['eu-retail', retailWallet], ['eu-qualified', qualifiedWallet], ['eu-retail-new', newRetailWallet]]) {
+      await this.registryService.registerInvestor(id, '');
+      await this.registryService.setCountry(id, country.FRANCE);
+      await this.registryService.addWallet(wallet, id);
+    }
+    await this.registryService.setAttribute('eu-qualified', QUALIFIED, APPROVED, 0, '');
+    await this.token.issueTokens(qualifiedWallet, 100);
+    await this.token.issueTokens(retailWallet, 100);
+    await increaseTime(2 * time.YEARS);
+  });
+
+  it('Should apply the limit when a qualified investor sends its whole balance to a new retail investor of the same country', async function () {
+    assert.equal((await this.complianceService.getEURetailInvestorsCount(country.FRANCE)).toNumber(), 1);
+
+    // a qualified sender does not free a retail slot, so the limit applies even on a whole-balance transfer
+    await expectRevert(
+      this.token.transfer(newRetailWallet, 100, { from: qualifiedWallet }),
+      'Max investors in category',
+    );
+
+    // a retail sender leaving with its whole balance frees its slot for the new retail investor
+    await this.token.transfer(newRetailWallet, 100, { from: retailWallet });
+    assert.equal((await this.complianceService.getEURetailInvestorsCount(country.FRANCE)).toNumber(), 1);
+  });
+});
