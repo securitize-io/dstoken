@@ -563,6 +563,43 @@ contract('RegistryService: audit fixes', async function ([
     });
   });
 
+  describe('updateInvestor with the EXCHANGE role', function () {
+    it('Should register and update the full investor using an account with EXCHANGE permissions', async function () {
+      const exchange = oldPlatformWallet;
+      const newInvestor = generateRandomInvestorId();
+      await this.trustService.setRole(exchange, roles.EXCHANGE);
+
+      await this.registryService.updateInvestor(
+        newInvestor,
+        generateRandomInvestorId(),
+        'USA',
+        [wallet2],
+        [attributeType.KYC_APPROVED, attributeType.ACCREDITED],
+        [attributeStatus.APPROVED, attributeStatus.APPROVED],
+        [0, 0],
+        { from: exchange },
+      );
+
+      assert.equal(await this.registryService.isInvestor(newInvestor), true);
+      assert.equal(await this.registryService.getCountry(newInvestor), 'USA');
+      assert.equal(await this.registryService.getInvestor(wallet2), newInvestor);
+      assert.equal(
+        (await this.registryService.getAttributeValue(newInvestor, attributeType.ACCREDITED)).toString(),
+        attributeStatus.APPROVED.toString(),
+      );
+
+      await this.registryService.removeWallet(wallet2, newInvestor, { from: exchange });
+      await this.trustService.removeRole(exchange);
+    });
+
+    it('Should revert for an account without a role', async function () {
+      await expectRevert(
+        this.registryService.updateInvestor(investor, generateRandomInvestorId(), 'USA', [], [], [], [], { from: wallet2 }),
+        'Insufficient trust level',
+      );
+    });
+  });
+
   describe('Wallets holding tokens', function () {
     it('Trying to remove a wallet with balance - should be an error', async function () {
       await expectRevert(
