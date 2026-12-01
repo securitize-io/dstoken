@@ -558,30 +558,6 @@ contract('ComplianceServiceRegulated', function ([
       await expectRevert.unspecified(this.token.burn(wallet, 100, 'Test', { from: wallet }));
     });
 
-    it('Should revert due to burning omnibus wallet tokens', async function () {
-      await this.registryService.registerInvestor(
-        investorId.GENERAL_INVESTOR_ID_1,
-        investorId.GENERAL_INVESTOR_COLLISION_HASH_1,
-      );
-      await this.registryService.addWallet(
-        wallet,
-        investorId.GENERAL_INVESTOR_ID_1,
-      );
-      await this.token.issueTokens(wallet, 100);
-      await this.registryService.registerInvestor(
-        investorId.OMNIBUS_WALLET_INVESTOR_ID_1,
-        investorId.OMNIBUS_WALLET_INVESTOR_ID_1,
-      );
-      await this.registryService.addOmnibusWallet(
-        investorId.OMNIBUS_WALLET_INVESTOR_ID_1,
-        omnibusWallet,
-        this.omnibusController1.address,
-      );
-      await this.token.issueTokens(wallet, 100);
-      await this.token.transfer(omnibusWallet, 50, { from: wallet });
-      await expectRevert.unspecified(this.token.burn(omnibusWallet, 40, 'Test'));
-    });
-
     it('Should not decrease total investors value when burn tokens', async function () {
       assert.equal(
         (await this.complianceService.getTotalInvestorsCount()).toNumber(),
@@ -657,32 +633,6 @@ contract('ComplianceServiceRegulated', function ([
       const role = await this.trustService.getRole(issuerWallet);
       assert.equal(role.words[0], roles.ISSUER);
       await expectRevert.unspecified(this.token.seize(owner, wallet, 100, 'Test'));
-    });
-
-    it('Should revert due to seizing omnibus wallet tokens', async function () {
-      await this.registryService.registerInvestor(
-        investorId.GENERAL_INVESTOR_ID_1,
-        investorId.GENERAL_INVESTOR_COLLISION_HASH_1,
-      );
-      await this.registryService.addWallet(
-        wallet,
-        investorId.GENERAL_INVESTOR_ID_1,
-      );
-      await this.token.issueTokens(wallet, 100);
-      await this.registryService.registerInvestor(
-        investorId.OMNIBUS_WALLET_INVESTOR_ID_1,
-        investorId.OMNIBUS_WALLET_INVESTOR_ID_1,
-      );
-      await this.registryService.addOmnibusWallet(
-        investorId.OMNIBUS_WALLET_INVESTOR_ID_1,
-        omnibusWallet,
-        this.omnibusController1.address,
-      );
-      await this.token.issueTokens(wallet, 100);
-      await this.token.transfer(omnibusWallet, 50, { from: wallet });
-      await expectRevert.unspecified(
-        this.token.seize(omnibusWallet, issuerWallet, 40, 'Test'),
-      );
     });
 
     it('Should NOT decrease total investors value when seizing tokens', async function () {

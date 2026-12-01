@@ -492,42 +492,14 @@ contract('RegistryService', async function ([
         );
       });
 
-      it('Should add the omnibus controller', async function () {
-        const { logs } = await this.registryService.addOmnibusWallet(
-          investorId.OMNIBUS_WALLET_INVESTOR_ID_1,
-          omnibusWallet,
-          this.omnibusController1.address,
-        );
-
-        assert.equal(
-          await this.registryService.isOmnibusWallet(omnibusWallet),
-          true,
-        );
-        assert.equal(await this.registryService.isWallet(omnibusWallet), true);
-        assert.equal(logs[1].event, 'DSRegistryServiceOmnibusWalletAdded');
-        assert.equal(logs[1].args.omnibusWallet, omnibusWallet);
-        assert.equal(
-          logs[1].args.investorId,
-          investorId.OMNIBUS_WALLET_INVESTOR_ID_1,
-        );
-        assert.equal(
-          logs[1].args.omnibusWalletController,
-          this.omnibusController1.address,
-        );
-      });
-
-      it('Should retrieve the omnibus controller', async function () {
-        const controllerAddress = await this.registryService.getOmnibusWalletController(
-          omnibusWallet,
-        );
-
-        assert.equal(this.omnibusController1.address, controllerAddress);
-      });
-
-      it('Should remove the omnibus controller', async function () {
-        const { logs } = await this.registryService.removeOmnibusWallet(
-          investorId.OMNIBUS_WALLET_INVESTOR_ID_1,
-          omnibusWallet,
+      it('Should not allow adding an omnibus wallet', async function () {
+        await expectRevert(
+          this.registryService.addOmnibusWallet(
+            investorId.OMNIBUS_WALLET_INVESTOR_ID_1,
+            omnibusWallet,
+            this.omnibusController1.address,
+          ),
+          'Omnibus wallets are not supported',
         );
 
         assert.equal(
@@ -535,11 +507,19 @@ contract('RegistryService', async function ([
           false,
         );
         assert.equal(await this.registryService.isWallet(omnibusWallet), false);
-        assert.equal(logs[1].event, 'DSRegistryServiceOmnibusWalletRemoved');
-        assert.equal(logs[1].args.omnibusWallet, omnibusWallet);
         assert.equal(
-          logs[1].args.investorId,
-          investorId.OMNIBUS_WALLET_INVESTOR_ID_1,
+          await this.registryService.getOmnibusWalletController(omnibusWallet),
+          '0x0000000000000000000000000000000000000000',
+        );
+      });
+
+      it('Should revert when removing an omnibus wallet that does not exist', async function () {
+        await expectRevert(
+          this.registryService.removeOmnibusWallet(
+            investorId.OMNIBUS_WALLET_INVESTOR_ID_1,
+            omnibusWallet,
+          ),
+          'Unknown omnibus wallet',
         );
       });
     });
