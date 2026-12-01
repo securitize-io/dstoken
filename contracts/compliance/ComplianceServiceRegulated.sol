@@ -143,7 +143,8 @@ library ComplianceServiceLibrary {
         address _to,
         uint256 _value,
         uint256 fromInvestorBalance,
-        uint256 toInvestorBalance
+        uint256 toInvestorBalance,
+        bool isPlatformWalletFrom
     ) internal view returns (bool) {
         uint256 nonAccreditedInvestorLimit = IDSComplianceConfigurationService(_services[COMPLIANCE_CONFIGURATION_SERVICE]).getNonAccreditedInvestorsLimit();
         return
@@ -153,7 +154,7 @@ library ComplianceServiceLibrary {
         >=
         nonAccreditedInvestorLimit &&
         isNewInvestor(_services, _to, toInvestorBalance) &&
-        (isAccredited(_services, _from) || fromInvestorBalance > _value);
+        (isPlatformWalletFrom || isAccredited(_services, _from) || fromInvestorBalance > _value);
     }
 
     function newPreTransferCheck(
@@ -365,14 +366,14 @@ library ComplianceServiceLibrary {
         }
 
         if (!isAccreditedTo) {
-            if (maxInvestorsInCategoryForNonAccredited(_services, _args.from, _args.to, _args.value, _args.fromInvestorBalance, toInvestorBalance)) {
+            if (maxInvestorsInCategoryForNonAccredited(_services, _args.from, _args.to, _args.value, _args.fromInvestorBalance, toInvestorBalance, isPlatformWalletFrom)) {
                 return (40, MAX_INVESTORS_IN_CATEGORY);
             }
         }
 
         if (
             IDSComplianceConfigurationService(_services[COMPLIANCE_CONFIGURATION_SERVICE]).getTotalInvestorsLimit() != 0 &&
-            _args.fromInvestorBalance > _args.value &&
+            (isPlatformWalletFrom || _args.fromInvestorBalance > _args.value) &&
             ComplianceServiceRegulated(_services[COMPLIANCE_SERVICE]).getTotalInvestorsCount() >=
             IDSComplianceConfigurationService(_services[COMPLIANCE_CONFIGURATION_SERVICE]).getTotalInvestorsLimit() &&
             isNewInvestor(_services, _args.to, toInvestorBalance)
@@ -433,6 +434,10 @@ library ComplianceServiceLibrary {
 
         if (!complianceService.checkWhitelisted(_to)) {
             return (20, WALLET_NOT_IN_REGISTRY_SERVICE);
+        }
+
+        if (walletManager.isPlatformWallet(_to)) {
+            return (0, VALID);
         }
 
         uint256 balanceOfInvestorTo = balanceOfInvestor(_services, _to);

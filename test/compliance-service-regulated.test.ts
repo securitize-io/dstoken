@@ -889,4 +889,36 @@ describe('Compliance Service Regulated Unit Tests', function() {
       expect(await complianceService.getTotalInvestorsCount()).equal(1);
     });
   });
+
+  describe('Platform wallets and the investor caps', function() {
+    it('Should allow issuing to a platform wallet when the total investors limit is reached', async function() {
+      const [investor, platform] = await hre.ethers.getSigners();
+      const { dsToken, registryService, complianceService, complianceConfigurationService, walletManager } = await loadFixture(deployDSTokenRegulated);
+      await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, investor, registryService);
+      await walletManager.addPlatformWallet(platform);
+      await dsToken.issueTokens(investor, 100);
+      await complianceConfigurationService.setTotalInvestorsLimit(1);
+      expect(await complianceService.getTotalInvestorsCount()).equal(1);
+
+      await dsToken.issueTokens(platform, 100);
+      expect(await dsToken.balanceOf(platform)).equal(100);
+      expect(await complianceService.getTotalInvestorsCount()).equal(1);
+    });
+
+    it('Should apply the total investors limit to a platform wallet sending its whole balance to a new investor', async function() {
+      const [investor, platform, investor2] = await hre.ethers.getSigners();
+      const { dsToken, registryService, complianceConfigurationService, walletManager } = await loadFixture(deployDSTokenRegulated);
+      await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, investor, registryService);
+      await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_2, investor2, registryService);
+      await walletManager.addPlatformWallet(platform);
+      await dsToken.issueTokens(investor, 100);
+      await dsToken.issueTokens(platform, 100);
+      await complianceConfigurationService.setTotalInvestorsLimit(1);
+
+      await expect(dsToken.connect(platform).transfer(investor2, 100)).to.be.revertedWith('Max investors in category');
+      // an existing holder is not a new investor, so the platform wallet can still send to it
+      await dsToken.connect(platform).transfer(investor, 100);
+      expect(await dsToken.balanceOf(investor)).equal(200);
+    });
+  });
 });
