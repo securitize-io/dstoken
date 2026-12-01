@@ -755,4 +755,74 @@ describe('Compliance Service Regulated Unit Tests', function() {
     });
 
   });
+
+  describe('Issuance records cleanup', function() {
+    const ISSUANCES_COUNTERS_SLOT = 56;
+    const issuanceRecords = async (complianceService: any, investorId: string) => {
+      const slot = hre.ethers.keccak256(hre.ethers.concat([
+        hre.ethers.toUtf8Bytes(investorId),
+        hre.ethers.zeroPadValue(hre.ethers.toBeHex(ISSUANCES_COUNTERS_SLOT), 32),
+      ]));
+      return BigInt(await hre.ethers.provider.getStorage(complianceService, slot));
+    };
+
+    it('Should remove expired issuance records, examining at most 20 per pass', async function() {
+      const [investor, investor2] = await hre.ethers.getSigners();
+      const { dsToken, registryService, complianceService, complianceConfigurationService } = await loadFixture(deployDSTokenRegulated);
+      await complianceConfigurationService.setNonUSLockPeriod(24 * 60 * 60);
+      await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, investor, registryService);
+      await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_2, investor2, registryService);
+
+      for (let i = 0; i < 45; i++) {
+        await dsToken.issueTokens(investor, 100);
+      }
+      // nothing has expired yet, so nothing is removed
+      expect(await issuanceRecords(complianceService, INVESTORS.INVESTOR_ID.INVESTOR_ID_1)).to.equal(45n);
+      expect(await complianceService.getComplianceTransferableTokens(investor, await time.latest(), 24 * 60 * 60)).to.equal(0);
+
+      await time.increase(2 * 24 * 60 * 60);
+      expect(await complianceService.getComplianceTransferableTokens(investor, await time.latest(), 24 * 60 * 60)).to.equal(4500);
+
+      // an issuance removes 20 of the 45 expired records and adds the new one
+      await dsToken.issueTokens(investor, 100);
+      expect(await issuanceRecords(complianceService, INVESTORS.INVESTOR_ID.INVESTOR_ID_1)).to.equal(26n);
+      expect(await complianceService.getComplianceTransferableTokens(investor, await time.latest(), 24 * 60 * 60)).to.equal(4500);
+
+      // a transfer examines 20 more: the record that is still locked is kept, 19 expired ones are removed
+      await dsToken.connect(investor).transfer(investor2, 1000);
+      expect(await issuanceRecords(complianceService, INVESTORS.INVESTOR_ID.INVESTOR_ID_1)).to.equal(7n);
+      expect(await issuanceRecords(complianceService, INVESTORS.INVESTOR_ID.INVESTOR_ID_2)).to.equal(0n);
+      expect(await complianceService.getComplianceTransferableTokens(investor, await time.latest(), 24 * 60 * 60)).to.equal(3500);
+
+      // the remaining expired records go on the next pass; the locked one stays until it expires
+      await dsToken.connect(investor).transfer(investor2, 1000);
+      expect(await issuanceRecords(complianceService, INVESTORS.INVESTOR_ID.INVESTOR_ID_1)).to.equal(1n);
+      expect(await complianceService.getComplianceTransferableTokens(investor, await time.latest(), 24 * 60 * 60)).to.equal(2500);
+      await expect(dsToken.connect(investor).transfer(investor2, 2501)).to.be.reverted;
+
+      await time.increase(2 * 24 * 60 * 60);
+      await dsToken.connect(investor).transfer(investor2, 2600);
+      expect(await issuanceRecords(complianceService, INVESTORS.INVESTOR_ID.INVESTOR_ID_1)).to.equal(0n);
+      expect(await dsToken.balanceOf(investor)).to.equal(0);
+    });
+
+    it('Should keep issuance records that are still locked', async function() {
+      const [investor, investor2] = await hre.ethers.getSigners();
+      const { dsToken, registryService, complianceService, complianceConfigurationService } = await loadFixture(deployDSTokenRegulated);
+      await complianceConfigurationService.setNonUSLockPeriod(24 * 60 * 60);
+      await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, investor, registryService);
+      await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_2, investor2, registryService);
+
+      await dsToken.issueTokens(investor, 100);
+      await time.increase(2 * 24 * 60 * 60);
+      await dsToken.issueTokens(investor, 100);
+      await dsToken.issueTokens(investor, 100);
+
+      // the first record expired and was removed by the later issuances; the two recent ones remain and still lock 200
+      expect(await issuanceRecords(complianceService, INVESTORS.INVESTOR_ID.INVESTOR_ID_1)).to.equal(2n);
+      await expect(dsToken.connect(investor).transfer(investor2, 101)).to.be.reverted;
+      await dsToken.connect(investor).transfer(investor2, 100);
+      expect(await issuanceRecords(complianceService, INVESTORS.INVESTOR_ID.INVESTOR_ID_1)).to.equal(2n);
+    });
+  });
 });
