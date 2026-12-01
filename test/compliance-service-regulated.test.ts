@@ -921,4 +921,65 @@ describe('Compliance Service Regulated Unit Tests', function() {
       expect(await dsToken.balanceOf(investor)).equal(200);
     });
   });
+
+  describe('Issuance: accreditation and regional minimum holdings', function() {
+    it('Should reject issuance to a non accredited investor when forceAccredited is set', async function() {
+      const [investor, platform] = await hre.ethers.getSigners();
+      const { dsToken, registryService, complianceConfigurationService, walletManager } = await loadFixture(deployDSTokenRegulated);
+      await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, investor, registryService);
+      await walletManager.addPlatformWallet(platform);
+      await complianceConfigurationService.setForceAccredited(true);
+
+      await expect(dsToken.issueTokens(investor, 100)).to.be.revertedWith('Only accredited');
+
+      await registryService.setAttribute(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, 2, 1, 0, ''); // accredited
+      await dsToken.issueTokens(investor, 100);
+      expect(await dsToken.balanceOf(investor)).equal(100);
+
+      // a platform wallet is not an investor and is not subject to the accreditation rule
+      await dsToken.issueTokens(platform, 100);
+      expect(await dsToken.balanceOf(platform)).equal(100);
+    });
+
+    it('Should reject issuance to a non accredited US investor when forceAccreditedUS is set', async function() {
+      const [usInvestor, otherInvestor] = await hre.ethers.getSigners();
+      const { dsToken, registryService, complianceConfigurationService } = await loadFixture(deployDSTokenRegulated);
+      await complianceConfigurationService.setCountryCompliance(INVESTORS.Country.USA, INVESTORS.Compliance.US);
+      await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, usInvestor, registryService);
+      await registryService.setCountry(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, INVESTORS.Country.USA);
+      await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_2, otherInvestor, registryService);
+      await registryService.setCountry(INVESTORS.INVESTOR_ID.INVESTOR_ID_2, INVESTORS.Country.ISRAEL);
+      await complianceConfigurationService.setForceAccreditedUS(true);
+
+      await expect(dsToken.issueTokens(usInvestor, 100)).to.be.revertedWith('Only us accredited');
+      // the US rule does not apply to an investor of another region
+      await dsToken.issueTokens(otherInvestor, 100);
+
+      await registryService.setAttribute(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, 2, 1, 0, ''); // accredited
+      await dsToken.issueTokens(usInvestor, 100);
+      expect(await dsToken.balanceOf(usInvestor)).equal(100);
+    });
+
+    it('Should enforce the US and EU minimum holdings on issuance', async function() {
+      const [usInvestor, euInvestor] = await hre.ethers.getSigners();
+      const { dsToken, registryService, complianceConfigurationService } = await loadFixture(deployDSTokenRegulated);
+      await complianceConfigurationService.setCountryCompliance(INVESTORS.Country.USA, INVESTORS.Compliance.US);
+      await complianceConfigurationService.setCountryCompliance(INVESTORS.Country.FRANCE, INVESTORS.Compliance.EU);
+      await complianceConfigurationService.setEURetailInvestorsLimit(10);
+      await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, usInvestor, registryService);
+      await registryService.setCountry(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, INVESTORS.Country.USA);
+      await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_2, euInvestor, registryService);
+      await registryService.setCountry(INVESTORS.INVESTOR_ID.INVESTOR_ID_2, INVESTORS.Country.FRANCE);
+      await complianceConfigurationService.setMinUSTokens(100);
+      await complianceConfigurationService.setMinEUTokens(200);
+
+      await expect(dsToken.issueTokens(usInvestor, 99)).to.be.revertedWith('Amount of tokens under min');
+      await dsToken.issueTokens(usInvestor, 100);
+      await expect(dsToken.issueTokens(euInvestor, 199)).to.be.revertedWith('Amount of tokens under min');
+      await dsToken.issueTokens(euInvestor, 200);
+      // once the investor is above the minimum, a small issuance is accepted
+      await dsToken.issueTokens(usInvestor, 1);
+      expect(await dsToken.balanceOf(usInvestor)).equal(101);
+    });
+  });
 });

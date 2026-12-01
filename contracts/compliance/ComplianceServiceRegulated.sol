@@ -424,7 +424,6 @@ library ComplianceServiceLibrary {
     ) public view returns (uint256 code, string memory reason) {
         ComplianceServiceRegulated complianceService = ComplianceServiceRegulated(_services[COMPLIANCE_SERVICE]);
         IDSComplianceConfigurationService complianceConfigurationService = IDSComplianceConfigurationService(_services[COMPLIANCE_CONFIGURATION_SERVICE]);
-        IDSWalletManager walletManager = IDSWalletManager(_services[WALLET_MANAGER]);
         string memory toCountry = IDSRegistryService(_services[REGISTRY_SERVICE]).getCountry(IDSRegistryService(_services[REGISTRY_SERVICE]).getInvestor(_to));
         uint256 toRegion = complianceConfigurationService.getCountryCompliance(toCountry);
 
@@ -436,14 +435,23 @@ library ComplianceServiceLibrary {
             return (20, WALLET_NOT_IN_REGISTRY_SERVICE);
         }
 
-        if (walletManager.isPlatformWallet(_to)) {
+        if (IDSWalletManager(_services[WALLET_MANAGER]).isPlatformWallet(_to)) {
             return (0, VALID);
         }
 
         uint256 balanceOfInvestorTo = balanceOfInvestor(_services, _to);
+        bool isAccreditedTo = isAccredited(_services, _to);
+
+        if (
+            complianceConfigurationService.getForceAccredited() &&
+            !isAccreditedTo
+        ) {
+            return (61, ONLY_ACCREDITED);
+        }
+
         if (isNewInvestor(_services, _to, balanceOfInvestorTo)) {
             // verify global non accredited limit
-            if (!isAccredited(_services, _to)) {
+            if (!isAccreditedTo) {
                 if (
                     complianceConfigurationService.getNonAccreditedInvestorsLimit() != 0 &&
                     complianceService.getTotalInvestorsCount() - complianceService.getAccreditedInvestorsCount() >=
@@ -468,7 +476,7 @@ library ComplianceServiceLibrary {
                 // verify accredited US limit is not exceeded
                 if (
                     complianceConfigurationService.getUSAccreditedInvestorsLimit() != 0 &&
-                    isAccredited(_services, _to) &&
+                    isAccreditedTo &&
                     complianceService.getUSAccreditedInvestorsCount() >= complianceConfigurationService.getUSAccreditedInvestorsLimit()
                 ) {
                     return (40, MAX_INVESTORS_IN_CATEGORY);
@@ -487,8 +495,27 @@ library ComplianceServiceLibrary {
             }
         }
 
+        if (toRegion == US) {
+            if (
+                complianceConfigurationService.getForceAccreditedUS() &&
+                !isAccreditedTo
+            ) {
+                return (62, ONLY_US_ACCREDITED);
+            }
+            // Check regional minimum holdings requirements
+            if (balanceOfInvestorTo + _value < complianceConfigurationService.getMinUSTokens()) {
+                return (51, AMOUNT_OF_TOKENS_UNDER_MIN);
+            }
+        } else if (toRegion == EU) {
+            // Check regional minimum holdings requirements
+            if (balanceOfInvestorTo + _value < complianceConfigurationService.getMinEUTokens()) {
+                return (51, AMOUNT_OF_TOKENS_UNDER_MIN);
+            }
+        }
+
+        // Check global minimum holdings requirement (enforced for all regions)
         if (
-            !walletManager.isPlatformWallet(_to) &&
+            !IDSWalletManager(_services[WALLET_MANAGER]).isPlatformWallet(_to) &&
         balanceOfInvestorTo + _value < complianceConfigurationService.getMinimumHoldingsPerInvestor()
         ) {
             return (51, AMOUNT_OF_TOKENS_UNDER_MIN);
