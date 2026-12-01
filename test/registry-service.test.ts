@@ -174,6 +174,37 @@ describe('Registry Service Unit Tests', function() {
         ).to.revertedWith('Insufficient trust level');
       });
 
+      it('Should register and update the full investor using an account with EXCHANGE permissions', async function() {
+        const [owner, exchangeWallet, investor, investor2] = await hre.ethers.getSigners();
+        const { registryService, trustService } = await loadFixture(deployDSTokenRegulated);
+        await trustService.setRole(exchangeWallet, DSConstants.roles.EXCHANGE);
+        const registryServiceFromExchange = await registryService.connect(exchangeWallet);
+        await registryServiceFromExchange.updateInvestor(
+          INVESTORS.INVESTOR_ID.INVESTOR_ID_1,
+          INVESTORS.INVESTOR_ID.INVESTOR_COLLISION_HASH_1,
+          INVESTORS.Country.USA,
+          [investor],
+          [1, 2, 4],
+          [1, 1, 1],
+          [0, 0, 0]
+        );
+        expect(await registryService.isInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1)).to.equal(true);
+        expect(await registryService.getInvestor(investor)).to.equal(INVESTORS.INVESTOR_ID.INVESTOR_ID_1);
+        expect(await registryService.getCountry(INVESTORS.INVESTOR_ID.INVESTOR_ID_1)).to.equal(INVESTORS.Country.USA);
+        expect(await registryService.getAttributeValue(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, 2)).to.equal(1);
+
+        await registryServiceFromExchange.updateInvestor(
+          INVESTORS.INVESTOR_ID.INVESTOR_ID_1,
+          INVESTORS.INVESTOR_ID.INVESTOR_COLLISION_HASH_1,
+          INVESTORS.Country.USA,
+          [investor, investor2],
+          [],
+          [],
+          []
+        );
+        expect(await registryService.getInvestor(investor2)).to.equal(INVESTORS.INVESTOR_ID.INVESTOR_ID_1);
+      });
+
       it('Should not allow adding an omnibus wallet', async function() {
         const [, omnibusWallet, controller] = await hre.ethers.getSigners();
         const { registryService } = await loadFixture(deployDSTokenRegulated);
