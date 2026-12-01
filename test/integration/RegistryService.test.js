@@ -546,6 +546,70 @@ contract('RegistryService', async function ([
   });
 });
 
+contract('RegistryService: audit fixes', async function ([
+  owner,
+  wallet1,
+  wallet2,
+  oldPlatformWallet,
+]) {
+  const investor = generateRandomInvestorId();
+  const otherInvestor = generateRandomInvestorId();
+  const US = 1;
+
+  before(async function () {
+    await deployContracts(
+      this,
+      artifacts,
+      complianceType.NORMAL,
+      lockManagerType.INVESTOR,
+    );
+    await this.complianceConfiguration.setCountryCompliance('USA', US);
+    await this.registryService.registerInvestor(investor, generateRandomInvestorId());
+    await this.registryService.addWallet(wallet1, investor);
+    await this.registryService.setAttribute(investor, attributeType.ACCREDITED, attributeStatus.APPROVED, 0, '');
+    await this.registryService.setCountry(investor, 'USA');
+    await this.token.issueTokens(wallet1, 100);
+  });
+
+  describe('setCountry with an unchanged country', function () {
+    it('does not inflate the investor counters and emits no event', async function () {
+      assert.equal((await this.complianceService.getUSInvestorsCount()).toString(), '1');
+
+      const { logs } = await this.registryService.setCountry(investor, 'USA');
+
+      assert.equal(logs.length, 0);
+      assert.equal((await this.complianceService.getUSInvestorsCount()).toString(), '1');
+      assert.equal(await this.registryService.getCountry(investor), 'USA');
+    });
+  });
+
+  describe('Wallets holding tokens', function () {
+    it('Trying to remove a wallet with balance - should be an error', async function () {
+      await expectRevert(
+        this.registryService.removeWallet(wallet1, investor),
+        'Wallet with positive balance',
+      );
+    });
+
+    it('Trying to add a new wallet with DSToken balance - should be an error', async function () {
+      await this.walletManager.addPlatformWallet(oldPlatformWallet);
+      await this.token.issueTokens(oldPlatformWallet, 10);
+      await this.walletManager.removeSpecialWallet(oldPlatformWallet);
+      await this.registryService.registerInvestor(otherInvestor, generateRandomInvestorId());
+      await expectRevert(
+        this.registryService.addWallet(oldPlatformWallet, otherInvestor),
+        'Wallet with positive balance',
+      );
+    });
+
+    it('A wallet without balance can still be added and removed', async function () {
+      await this.registryService.addWallet(wallet2, otherInvestor);
+      await this.registryService.removeWallet(wallet2, otherInvestor);
+      assert.equal(await this.registryService.getInvestor(wallet2), '');
+    });
+  });
+});
+
 function generateInvestorId (fullName, birthDay, idNumber) {
   const hashString = `${fullName}${birthDay}${idNumber}`;
   return crypto
