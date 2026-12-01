@@ -2028,3 +2028,67 @@ contract('ComplianceServiceRegulated: platform wallets and the investor caps', f
     assert.equal((await this.token.balanceOf(investorWallet)).toNumber(), 200);
   });
 });
+
+contract('ComplianceServiceRegulated: issuance accreditation and regional minimum holdings', function ([
+  owner,
+  usWallet,
+  euWallet,
+  otherWallet,
+  platformWalletAddress,
+]) {
+  const ACCREDITED = 2;
+  const APPROVED = 1;
+
+  before(async function () {
+    await deployContracts(
+      this,
+      artifacts,
+      complianceType.NORMAL,
+      lockManagerType.INVESTOR,
+    );
+    await this.complianceConfiguration.setCountryCompliance(country.USA, compliance.US);
+    await this.complianceConfiguration.setCountryCompliance(country.FRANCE, compliance.EU);
+    await this.complianceConfiguration.setEURetailInvestorsLimit(10);
+    for (const [id, wallet, investorCountry] of [['acc-us', usWallet, country.USA], ['acc-eu', euWallet, country.FRANCE], ['acc-other', otherWallet, country.ISRAEL]]) {
+      await this.registryService.registerInvestor(id, '');
+      await this.registryService.setCountry(id, investorCountry);
+      await this.registryService.addWallet(wallet, id);
+    }
+    await this.walletManager.addPlatformWallet(platformWalletAddress);
+  });
+
+  it('Should reject issuance to a non accredited US investor when forceAccreditedUS is set', async function () {
+    await this.complianceConfiguration.setForceAccreditedUS(true);
+    await expectRevert(this.token.issueTokens(usWallet, 100), 'Only us accredited');
+    // the US rule does not apply to an investor of another region
+    await this.token.issueTokens(otherWallet, 100);
+    await this.complianceConfiguration.setForceAccreditedUS(false);
+  });
+
+  it('Should reject issuance to a non accredited investor when forceAccredited is set', async function () {
+    await this.complianceConfiguration.setForceAccredited(true);
+    await expectRevert(this.token.issueTokens(euWallet, 100), 'Only accredited');
+
+    await this.registryService.setAttribute('acc-eu', ACCREDITED, APPROVED, 0, '');
+    await this.token.issueTokens(euWallet, 100);
+    assert.equal((await this.token.balanceOf(euWallet)).toNumber(), 100);
+
+    // a platform wallet is not an investor and is not subject to the accreditation rule
+    await this.token.issueTokens(platformWalletAddress, 100);
+    assert.equal((await this.token.balanceOf(platformWalletAddress)).toNumber(), 100);
+    await this.complianceConfiguration.setForceAccredited(false);
+  });
+
+  it('Should enforce the US and EU minimum holdings on issuance', async function () {
+    await this.complianceConfiguration.setMinUSTokens(100);
+    await this.complianceConfiguration.setMinEUTokens(200);
+
+    await expectRevert(this.token.issueTokens(usWallet, 99), 'Amount of tokens under min');
+    await this.token.issueTokens(usWallet, 100);
+    await expectRevert(this.token.issueTokens(euWallet, 99), 'Amount of tokens under min');
+    await this.token.issueTokens(euWallet, 100);
+    // once the investor is above the minimum, a small issuance is accepted
+    await this.token.issueTokens(usWallet, 1);
+    assert.equal((await this.token.balanceOf(usWallet)).toNumber(), 101);
+  });
+});
