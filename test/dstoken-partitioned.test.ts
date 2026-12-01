@@ -143,32 +143,13 @@ describe('DS Token Partitioned Unit Tests', function() {
     });
   });
 
-  describe('Issuance with no compliance', function() {
-    it('Should issue tokens to a eu wallet (no compliance)', async function() {
+  describe('Issuance with no compliance', function () {
+    it('Should revert: issuance with no compliance is disabled', async function () {
       const [investor] = await hre.ethers.getSigners();
       const { dsToken, registryService } = await loadFixture(deployDSTokenPartitioned);
       await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, investor, registryService);
-      await registryService.setCountry(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, INVESTORS.Country.FRANCE);
-      await dsToken.issueTokensWithNoCompliance(investor, 500);
-      expect(await dsToken.balanceOf(investor)).equal(500);
-    });
-
-    it('Should issue tokens to a forbidden wallet (no compliance)', async function() {
-      const [investor] = await hre.ethers.getSigners();
-      const { dsToken, registryService, complianceConfigurationService } = await loadFixture(deployDSTokenPartitioned);
-      await complianceConfigurationService.setCountryCompliance(INVESTORS.Country.CHINA, INVESTORS.Compliance.FORBIDDEN);
-      await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, investor, registryService);
-      await registryService.setCountry(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, INVESTORS.Country.CHINA);
-      await dsToken.issueTokensWithNoCompliance(investor, 500);
-      expect(await dsToken.balanceOf(investor)).equal(500);
-    });
-
-    it('Should issue tokens to a none wallet (no compliance)', async function() {
-      const [investor] = await hre.ethers.getSigners();
-      const { dsToken, registryService } = await loadFixture(deployDSTokenPartitioned);
-      await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, investor, registryService);
-      await dsToken.issueTokensWithNoCompliance(investor, 500);
-      expect(await dsToken.balanceOf(investor)).equal(500);
+      await expect(dsToken.issueTokensWithNoCompliance(investor, 500)).to.be.revertedWith('Issuance with no compliance is disabled');
+      expect(await dsToken.balanceOf(investor)).equal(0);
     });
   });
 

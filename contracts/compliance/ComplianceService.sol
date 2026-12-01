@@ -90,18 +90,16 @@ abstract contract ComplianceService is IDSComplianceService, ComplianceServiceDa
         return recordIssuance(_to, _value, issuanceTime);
     }
 
+    /**
+     * @dev Issuance without compliance checks is disabled. The function is kept, always reverting, because the
+     * token's issueTokensWithNoCompliance() still calls it; that entry point therefore reverts as well.
+     */
     function validateIssuanceWithNoCompliance(
-        address _to,
-        uint256 _value,
-        uint256 _issuanceTime
-    ) public override onlyToken returns (bool) {
-        uint256 authorizedSecurities = getComplianceConfigurationService().getAuthorizedSecurities();
-
-        require(authorizedSecurities == 0 || getToken().totalSupply() + _value <= authorizedSecurities,
-            MAX_AUTHORIZED_SECURITIES_EXCEEDED);
-
-        uint256 issuanceTime = validateIssuanceTime(_issuanceTime);
-        return recordIssuance(_to, _value, issuanceTime);
+        address /*_to*/,
+        uint256 /*_value*/,
+        uint256 /*_issuanceTime*/
+    ) public pure override returns (bool) {
+        revert("Issuance with no compliance is disabled");
     }
 
     function validateBurn(address _who, uint256 _value) public virtual override onlyToken returns (bool) {
