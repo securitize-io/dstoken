@@ -1009,4 +1009,52 @@ describe('Compliance Service Regulated Unit Tests', function() {
       expect(await complianceService.getEURetailInvestorsCount(INVESTORS.Country.FRANCE)).equal(1);
     });
   });
+
+  describe('Investor locks and platform wallets', function() {
+    it('Should not let a fully locked investor transfer to a platform wallet or between its own wallets', async function() {
+      const [wallet, wallet2, platform] = await hre.ethers.getSigners();
+      const { dsToken, registryService, lockManager, walletManager } = await loadFixture(deployDSTokenRegulated);
+      await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, wallet, registryService);
+      await registryService.addWallet(wallet2, INVESTORS.INVESTOR_ID.INVESTOR_ID_1);
+      await walletManager.addPlatformWallet(platform);
+      await dsToken.issueTokens(wallet, 100);
+
+      await lockManager.lockInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1);
+      await expect(dsToken.transfer(platform, 10)).to.be.revertedWith('Tokens locked');
+      await expect(dsToken.transfer(wallet2, 10)).to.be.revertedWith('Tokens locked');
+
+      await lockManager.unlockInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1);
+      await dsToken.transfer(platform, 10);
+      await dsToken.transfer(wallet2, 10);
+      expect(await dsToken.balanceOf(platform)).equal(10);
+      expect(await dsToken.balanceOf(wallet2)).equal(10);
+    });
+
+    it('Should apply a partial lock to transfers to a platform wallet but not between wallets of the same investor', async function() {
+      const [wallet, wallet2, platform] = await hre.ethers.getSigners();
+      const { dsToken, registryService, lockManager, walletManager } = await loadFixture(deployDSTokenRegulated);
+      await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, wallet, registryService);
+      await registryService.addWallet(wallet2, INVESTORS.INVESTOR_ID.INVESTOR_ID_1);
+      await walletManager.addPlatformWallet(platform);
+      await dsToken.issueTokens(wallet, 100);
+      await lockManager.addManualLockRecord(wallet, 80, 'test', (await time.latest()) + 365 * 24 * 60 * 60);
+
+      await expect(dsToken.transfer(platform, 21)).to.be.revertedWith('Tokens locked');
+      await dsToken.transfer(platform, 20);
+      // moving tokens between wallets of the same investor is not limited by the partial lock
+      await dsToken.transfer(wallet2, 80);
+      expect(await dsToken.balanceOf(wallet2)).equal(80);
+    });
+
+    it('Should not apply investor locks to a platform wallet sender', async function() {
+      const [wallet, platform] = await hre.ethers.getSigners();
+      const { dsToken, registryService, walletManager } = await loadFixture(deployDSTokenRegulated);
+      await registerInvestor(INVESTORS.INVESTOR_ID.INVESTOR_ID_1, wallet, registryService);
+      await walletManager.addPlatformWallet(platform);
+      await dsToken.issueTokens(platform, 100);
+
+      await dsToken.connect(platform).transfer(wallet, 100);
+      expect(await dsToken.balanceOf(wallet)).equal(100);
+    });
+  });
 });
