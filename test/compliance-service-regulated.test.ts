@@ -982,4 +982,31 @@ describe('Compliance Service Regulated Unit Tests', function() {
       expect(await dsToken.balanceOf(usInvestor)).equal(101);
     });
   });
+
+  describe('EU retail investors limit on transfers', function() {
+    it('Should apply the limit when a qualified investor sends its whole balance to a new retail investor of the same country', async function() {
+      const [retail, qualified, newRetail] = await hre.ethers.getSigners();
+      const { dsToken, registryService, complianceService, complianceConfigurationService } = await loadFixture(deployDSTokenRegulated);
+      await complianceConfigurationService.setCountryCompliance(INVESTORS.Country.FRANCE, INVESTORS.Compliance.EU);
+      await complianceConfigurationService.setEURetailInvestorsLimit(1);
+      const ids = [INVESTORS.INVESTOR_ID.INVESTOR_ID_1, INVESTORS.INVESTOR_ID.INVESTOR_ID_2, 'eu-retail-new'];
+      const wallets = [retail, qualified, newRetail];
+      for (let i = 0; i < 3; i++) {
+        await registerInvestor(ids[i], wallets[i], registryService);
+        await registryService.setCountry(ids[i], INVESTORS.Country.FRANCE);
+      }
+      await registryService.setAttribute(ids[1], 4, 1, 0, ''); // qualified
+      await dsToken.issueTokens(qualified, 100);
+      await dsToken.issueTokens(retail, 100);
+      await time.increase(2 * 365 * 24 * 60 * 60);
+      expect(await complianceService.getEURetailInvestorsCount(INVESTORS.Country.FRANCE)).equal(1);
+
+      // a qualified sender does not free a retail slot, so the limit applies even on a whole-balance transfer
+      await expect(dsToken.connect(qualified).transfer(newRetail, 100)).to.be.revertedWith('Max investors in category');
+
+      // a retail sender leaving with its whole balance frees its slot for the new retail investor
+      await dsToken.connect(retail).transfer(newRetail, 100);
+      expect(await complianceService.getEURetailInvestorsCount(INVESTORS.Country.FRANCE)).equal(1);
+    });
+  });
 });
