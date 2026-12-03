@@ -558,7 +558,7 @@ library ComplianceServiceLibrary {
  */
 
 contract ComplianceServiceRegulated is ComplianceServiceWhitelisted {
-    // Upper bound of issuance records examined by one cleanup pass (per investor, per transfer or issuance)
+    // Upper bound of issuance records removed by one cleanup pass (per investor, per transfer or issuance)
     uint256 internal constant MAX_ISSUANCES_CLEANUP = 20;
 
 
@@ -712,8 +712,9 @@ contract ComplianceServiceRegulated is ComplianceServiceWhitelisted {
 
     /**
      * @dev Removes issuance records of an investor whose lock period has already elapsed, so they stop being
-     * read on every transfer. At most MAX_ISSUANCES_CLEANUP records are examined per call, which bounds the gas
-     * added to a transfer or an issuance; a larger backlog is removed over successive calls.
+     * read on every transfer. At most MAX_ISSUANCES_CLEANUP records are removed per call, which bounds the storage
+     * writes added to a transfer or an issuance; a larger backlog is removed over successive calls. Records that are
+     * still locked are skipped without counting towards the bound, so expired records behind them are always reached.
      * A removed record is replaced by the last one, so the order of the remaining records is not preserved.
      */
     function cleanupInvestorIssuances(string memory _investor) internal {
@@ -736,9 +737,8 @@ contract ComplianceServiceRegulated is ComplianceServiceWhitelisted {
         }
 
         uint256 currentIndex = 0;
-        uint256 examined = 0;
-        while (currentIndex < currentIssuancesCount && examined < MAX_ISSUANCES_CLEANUP) {
-            examined++;
+        uint256 removed = 0;
+        while (currentIndex < currentIssuancesCount && removed < MAX_ISSUANCES_CLEANUP) {
             if (issuancesTimestamps[_investor][currentIndex] <= time - lockTime) {
                 uint256 lastIndex = currentIssuancesCount - 1;
                 if (currentIndex != lastIndex) {
@@ -750,6 +750,7 @@ contract ComplianceServiceRegulated is ComplianceServiceWhitelisted {
                 delete issuancesValues[_investor][lastIndex];
 
                 currentIssuancesCount--;
+                removed++;
             } else {
                 currentIndex++;
             }
