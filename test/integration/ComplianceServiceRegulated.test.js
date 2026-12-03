@@ -1877,7 +1877,7 @@ contract('ComplianceServiceRegulated: issuance records cleanup', function ([
     await this.registryService.addWallet(investorWallet2, investor2);
   });
 
-  it('Should remove expired issuance records, examining at most 20 per pass', async function () {
+  it('Should remove expired issuance records, at most 20 per pass', async function () {
     for (let i = 0; i < 45; i++) {
       await this.token.issueTokens(investorWallet, 100);
     }
@@ -1893,9 +1893,9 @@ contract('ComplianceServiceRegulated: issuance records cleanup', function ([
     assert.equal(await issuanceRecords(this.complianceService, investor), 26);
     assert.equal(await transferable(this, investorWallet), 4500);
 
-    // a transfer examines 20 more: the record that is still locked is kept, 19 expired ones are removed
+    // a transfer removes 20 more; the record that is still locked is skipped and kept
     await this.token.transfer(investorWallet2, 1000, { from: investorWallet });
-    assert.equal(await issuanceRecords(this.complianceService, investor), 7);
+    assert.equal(await issuanceRecords(this.complianceService, investor), 6);
     assert.equal(await issuanceRecords(this.complianceService, investor2), 0);
     assert.equal(await transferable(this, investorWallet), 3500);
 
@@ -1922,6 +1922,38 @@ contract('ComplianceServiceRegulated: issuance records cleanup', function ([
     await expectRevert.unspecified(this.token.transfer(investorWallet2, 101, { from: investorWallet }));
     await this.token.transfer(investorWallet2, 100, { from: investorWallet });
     assert.equal(await issuanceRecords(this.complianceService, investor), 2);
+  });
+
+  it('Should reach expired records that sit behind more than 20 locked ones', async function () {
+    // the two records left by the previous test expire and are removed by the first issuance below
+    await increaseTime(2 * DAY);
+    const balanceBefore = (await this.token.balanceOf(investorWallet)).toNumber();
+
+    // 30 records that will expire first, then 30 more issued 14 hours later
+    for (let i = 0; i < 30; i++) {
+      await this.token.issueTokens(investorWallet, 100);
+    }
+    await increaseTime(14 * 60 * 60);
+    for (let i = 0; i < 30; i++) {
+      await this.token.issueTokens(investorWallet, 100);
+    }
+    assert.equal(await issuanceRecords(this.complianceService, investor), 60);
+
+    // 12 hours later the first 30 have expired and the last 30 are still locked
+    await increaseTime(12 * 60 * 60);
+    assert.equal(await transferable(this, investorWallet), balanceBefore + 3000);
+
+    // each removal moves a locked record to the front; they are skipped, so every pass still removes 20 expired ones
+    await this.token.transfer(investorWallet2, 1, { from: investorWallet });
+    assert.equal(await issuanceRecords(this.complianceService, investor), 40);
+    await this.token.transfer(investorWallet2, 1, { from: investorWallet });
+    assert.equal(await issuanceRecords(this.complianceService, investor), 30);
+
+    // only the 30 locked records are left, and they still lock their 3000 tokens
+    await this.token.transfer(investorWallet2, 1, { from: investorWallet });
+    assert.equal(await issuanceRecords(this.complianceService, investor), 30);
+    assert.equal(await transferable(this, investorWallet), balanceBefore + 2997);
+    await expectRevert.unspecified(this.token.transfer(investorWallet2, balanceBefore + 2998, { from: investorWallet }));
   });
 });
 
